@@ -31,6 +31,8 @@ const NETWORK_INPUT_INTERVAL = 1 / 60;
 const NETWORK_SNAPSHOT_INTERVAL = 1 / 45;
 const NETWORK_REMOTE_SMOOTHING = 18;
 const NETWORK_REMOTE_SNAP_DISTANCE = 4.5;
+const NETWORK_LOCAL_CORRECTION_SMOOTHING = 7;
+const NETWORK_LOCAL_SNAP_DISTANCE = 5.5;
 
 let scene, camera, renderer, clock;
 let keys = {};
@@ -324,7 +326,9 @@ function sendNetworkSnapshot(now) {
 function applyFighterSnapshot(f, data) {
   if (!data) return;
   const wasDead = f.dead || f.ragdoll;
-  const smoothPosition = isNetworkGuest() && f === p1 && !data.dead;
+  const isGuestRemote = isNetworkGuest() && f === p1 && !data.dead;
+  const isGuestLocal = isNetworkGuest() && f === p2 && !data.dead;
+  const smoothPosition = isGuestRemote || isGuestLocal;
 
   if (smoothPosition) {
     const dx = data.x - f.x;
@@ -332,23 +336,31 @@ function applyFighterSnapshot(f, data) {
     const dz = data.z - f.z;
     const dist = Math.hypot(dx, dy, dz);
     f.netTarget = { x: data.x, y: data.y, z: data.z };
-    if (dist > NETWORK_REMOTE_SNAP_DISTANCE) {
+    const snapDistance = isGuestLocal ? NETWORK_LOCAL_SNAP_DISTANCE : NETWORK_REMOTE_SNAP_DISTANCE;
+    if (dist > snapDistance) {
       f.x = data.x; f.y = data.y; f.z = data.z;
     }
   } else {
     f.netTarget = null;
     f.x = data.x; f.y = data.y; f.z = data.z;
   }
-  f.vx = data.vx; f.vy = data.vy; f.vz = data.vz;
-  f.facing = data.facing;
   f.hp = data.hp; f.sp = data.sp;
-  f.state = data.state;
-  f.stateT = data.stateT;
-  f.animT = data.animT;
-  f.hitstun = data.hitstun;
+  f.facing = data.facing;
+  const mustApplyState = !isGuestLocal || data.dead || data.hitstun > 0 || ['hit', 'ko', 'win'].includes(data.state);
+  if (!isGuestLocal || mustApplyState) {
+    f.vx = data.vx; f.vy = data.vy; f.vz = data.vz;
+    f.onGround = data.onGround;
+  }
+  if (mustApplyState) {
+    f.state = data.state;
+    f.stateT = data.stateT;
+    f.animT = data.animT;
+    f.hitstun = data.hitstun;
+  } else {
+    f.hitstun = Math.max(0, f.hitstun);
+  }
   f.combo = data.combo;
   f.comboTimer = data.comboTimer;
-  f.onGround = data.onGround;
   f.blocked = data.blocked;
   f.attackHit = data.attackHit;
   f._smashed = data.smashed;
@@ -365,25 +377,32 @@ function applyFighterSnapshot(f, data) {
   f.root.visible = true;
 }
 
-function updateNetworkSmoothing(dt) {
-  if (!isNetworkGuest() || !p1?.netTarget || p1.ragdoll || p1.dead) return;
+function smoothFighterToNetworkTarget(f, dt, smoothing, snapDistance) {
+  if (!f?.netTarget || f.ragdoll || f.dead) return;
 
-  const target = p1.netTarget;
-  const dx = target.x - p1.x;
-  const dy = target.y - p1.y;
-  const dz = target.z - p1.z;
+  const target = f.netTarget;
+  const dx = target.x - f.x;
+  const dy = target.y - f.y;
+  const dz = target.z - f.z;
 
-  if (Math.hypot(dx, dy, dz) > NETWORK_REMOTE_SNAP_DISTANCE) {
-    p1.x = target.x;
-    p1.y = target.y;
-    p1.z = target.z;
+  if (Math.hypot(dx, dy, dz) > snapDistance) {
+    f.x = target.x;
+    f.y = target.y;
+    f.z = target.z;
     return;
   }
 
-  const alpha = 1 - Math.exp(-NETWORK_REMOTE_SMOOTHING * dt);
-  p1.x += dx * alpha;
-  p1.y += dy * alpha;
-  p1.z += dz * alpha;
+  const alpha = 1 - Math.exp(-smoothing * dt);
+  f.x += dx * alpha;
+  f.y += dy * alpha;
+  f.z += dz * alpha;
+}
+
+function updateNetworkSmoothing(dt) {
+  if (!isNetworkGuest()) return;
+
+  smoothFighterToNetworkTarget(p1, dt, NETWORK_REMOTE_SMOOTHING, NETWORK_REMOTE_SNAP_DISTANCE);
+  smoothFighterToNetworkTarget(p2, dt, NETWORK_LOCAL_CORRECTION_SMOOTHING, NETWORK_LOCAL_SNAP_DISTANCE);
 }
 
 function applyNetworkSnapshot(snapshot) {
@@ -1585,7 +1604,7 @@ function smashGround(f) {
 }
 
 // ─── Physics ─────────────────────────────────────────────────
-function updateFighterPhysics(f, dt) {
+function updateFighterPhysics(f, dt, resolveCombat = true) {
   if (f.ragdoll || f.dead) return;
 
   f.vy -= GRAVITY * dt;
@@ -1622,10 +1641,10 @@ function updateFighterPhysics(f, dt) {
   if (['punch', 'kick', 'special', 'smash'].includes(f.state)) {
     const atk = ATTACKS[f.state];
     const opp = f === p1 ? p2 : p1;
-    if (gameState === 'fight') tryHit(f, opp, atk);
+    if (resolveCombat && gameState === 'fight') tryHit(f, opp, atk);
 
     // smash hits ground
-    if (f.state === 'smash' && f.stateT >= atk.hitAt && f.stateT < atk.hitAt + 0.05 && !f._smashed) {
+    if (resolveCombat && f.state === 'smash' && f.stateT >= atk.hitAt && f.stateT < atk.hitAt + 0.05 && !f._smashed) {
       f._smashed = true;
       smashGround(f);
     }
@@ -1699,12 +1718,13 @@ function updateAI(dt) {
 
 // ─── Input ───────────────────────────────────────────────────
 function isHumanControlled(f) {
+  if (isNetworkGuest()) return f === p2;
   return f === p1 || (isNetworkHost() && f === p2);
 }
 
 function isBlockHeld(f) {
   if (f === p2 && isNetworkHost()) return !!net.remoteKeys['l'];
-  if (f === p1) return !!keys['l'];
+  if ((f === p1 && !isNetworkGuest()) || (f === p2 && isNetworkGuest())) return !!keys['l'];
   return false;
 }
 
@@ -2038,6 +2058,10 @@ function loop() {
         if (!isNetworkHost()) updateAI(dt);
         updateFighterPhysics(p1, dt);
         updateFighterPhysics(p2, dt);
+      } else {
+        applyInputToFighter(p2, keys);
+        faceEachOther();
+        updateFighterPhysics(p2, dt, false);
       }
     } else if (gameState === 'death') {
       // winner freezes in win pose; loser ragdolls in slow-mo
