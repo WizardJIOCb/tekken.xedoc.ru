@@ -27,6 +27,8 @@ const MAX_HP = 100;
 const MAX_SP = 100;
 const KO_SLOW_MO_DURATION = 2.8;
 const KO_SLOW_MO_SCALE = 0.08;
+const NETWORK_INPUT_INTERVAL = 1 / 60;
+const NETWORK_SNAPSHOT_INTERVAL = 1 / 45;
 const NETWORK_REMOTE_SMOOTHING = 18;
 const NETWORK_REMOTE_SNAP_DISTANCE = 4.5;
 
@@ -94,6 +96,12 @@ function collectInputState(source) {
   return input;
 }
 
+function resetNetworkTiming() {
+  net.lastInputJson = '';
+  net.lastInputAt = 0;
+  net.lastSnapshotAt = 0;
+}
+
 function renderBattleList() {
   if (!battleListEl) return;
   battleListEl.textContent = '';
@@ -158,6 +166,7 @@ function connectLobby() {
     net.role = 'local';
     net.roomId = null;
     net.remoteKeys = {};
+    resetNetworkTiming();
     updateNetworkLabels();
     setNetworkStatus('Lobby offline. Run npm run dev.');
   });
@@ -179,6 +188,7 @@ function handleNetworkMessage(msg) {
     net.roomId = msg.room?.id || null;
     net.roomName = msg.room?.name || '';
     net.remoteKeys = {};
+    resetNetworkTiming();
     updateNetworkLabels();
     setNetworkStatus(`${net.roomName} created. Waiting for player...`);
     return;
@@ -188,6 +198,7 @@ function handleNetworkMessage(msg) {
     net.role = 'guest';
     net.roomId = msg.room?.id || null;
     net.roomName = msg.room?.name || '';
+    resetNetworkTiming();
     updateNetworkLabels();
     prepareNetworkFight();
     setNetworkStatus(`Joined ${net.roomName}. You are VEX.`);
@@ -196,6 +207,7 @@ function handleNetworkMessage(msg) {
 
   if (msg.type === 'guestJoined') {
     if (isNetworkHost()) {
+      resetNetworkTiming();
       setNetworkStatus('Player joined. Fight!');
       prepareNetworkFight();
     }
@@ -227,6 +239,7 @@ function handleNetworkMessage(msg) {
     net.role = 'local';
     net.roomId = null;
     net.remoteKeys = {};
+    resetNetworkTiming();
     updateNetworkLabels();
     setNetworkStatus(msg.reason || 'Battle closed');
     if (gameState !== 'title') showTitleScreen();
@@ -259,7 +272,7 @@ function sendLocalInput(now) {
   if (!isNetworkGuest()) return;
   const input = collectInputState(keys);
   const json = JSON.stringify(input);
-  if (json === net.lastInputJson && now - net.lastInputAt < 0.08) return;
+  if (json === net.lastInputJson && now - net.lastInputAt < NETWORK_INPUT_INTERVAL) return;
   net.lastInputJson = json;
   net.lastInputAt = now;
   sendNet('input', { keys: input });
@@ -291,7 +304,7 @@ function snapshotFighter(f) {
 }
 
 function sendNetworkSnapshot(now) {
-  if (!isNetworkHost() || !net.roomId || now - net.lastSnapshotAt < 1 / 30) return;
+  if (!isNetworkHost() || !net.roomId || now - net.lastSnapshotAt < NETWORK_SNAPSHOT_INTERVAL) return;
   net.lastSnapshotAt = now;
   sendNet('snapshot', {
     snapshot: {
@@ -1864,6 +1877,7 @@ function resetFighters() {
 }
 
 function prepareNetworkFight() {
+  resetNetworkTiming();
   resetFighters();
   gameState = 'fight';
   overlay.classList.add('hidden');
@@ -1877,6 +1891,7 @@ function startFight() {
   net.role = 'local';
   net.roomId = null;
   net.remoteKeys = {};
+  resetNetworkTiming();
   updateNetworkLabels();
   resetFighters();
   gameState = 'fight';
