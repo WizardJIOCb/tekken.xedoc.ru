@@ -27,6 +27,8 @@ const MAX_HP = 100;
 const MAX_SP = 100;
 const KO_SLOW_MO_DURATION = 2.8;
 const KO_SLOW_MO_SCALE = 0.08;
+const NETWORK_REMOTE_SMOOTHING = 18;
+const NETWORK_REMOTE_SNAP_DISTANCE = 4.5;
 
 let scene, camera, renderer, clock;
 let keys = {};
@@ -309,8 +311,21 @@ function sendNetworkSnapshot(now) {
 function applyFighterSnapshot(f, data) {
   if (!data) return;
   const wasDead = f.dead || f.ragdoll;
+  const smoothPosition = isNetworkGuest() && f === p1 && !data.dead;
 
-  f.x = data.x; f.y = data.y; f.z = data.z;
+  if (smoothPosition) {
+    const dx = data.x - f.x;
+    const dy = data.y - f.y;
+    const dz = data.z - f.z;
+    const dist = Math.hypot(dx, dy, dz);
+    f.netTarget = { x: data.x, y: data.y, z: data.z };
+    if (dist > NETWORK_REMOTE_SNAP_DISTANCE) {
+      f.x = data.x; f.y = data.y; f.z = data.z;
+    }
+  } else {
+    f.netTarget = null;
+    f.x = data.x; f.y = data.y; f.z = data.z;
+  }
   f.vx = data.vx; f.vy = data.vy; f.vz = data.vz;
   f.facing = data.facing;
   f.hp = data.hp; f.sp = data.sp;
@@ -326,6 +341,7 @@ function applyFighterSnapshot(f, data) {
   f._smashed = data.smashed;
 
   if (data.dead) {
+    f.netTarget = null;
     if (!wasDead) startRagdoll(f, new THREE.Vector3(f.facing, 0.35, 0));
     f.dead = true;
     return;
@@ -334,6 +350,27 @@ function applyFighterSnapshot(f, data) {
   if (f.ragdoll) clearRagdoll(f);
   f.dead = false;
   f.root.visible = true;
+}
+
+function updateNetworkSmoothing(dt) {
+  if (!isNetworkGuest() || !p1?.netTarget || p1.ragdoll || p1.dead) return;
+
+  const target = p1.netTarget;
+  const dx = target.x - p1.x;
+  const dy = target.y - p1.y;
+  const dz = target.z - p1.z;
+
+  if (Math.hypot(dx, dy, dz) > NETWORK_REMOTE_SNAP_DISTANCE) {
+    p1.x = target.x;
+    p1.y = target.y;
+    p1.z = target.z;
+    return;
+  }
+
+  const alpha = 1 - Math.exp(-NETWORK_REMOTE_SMOOTHING * dt);
+  p1.x += dx * alpha;
+  p1.y += dy * alpha;
+  p1.z += dz * alpha;
 }
 
 function applyNetworkSnapshot(snapshot) {
@@ -617,6 +654,7 @@ function createFighter(side) {
     onGround: true,
     blocked: false,
     ragdoll: null,
+    netTarget: null,
     dead: false,
   };
 }
@@ -1817,6 +1855,7 @@ function resetFighters() {
   p1.onGround = true; p2.onGround = true;
   p1._smashed = false; p2._smashed = false;
   p1.dead = false; p2.dead = false;
+  p1.netTarget = null; p2.netTarget = null;
   p1.root.visible = true; p2.root.visible = true;
   deathWinner = null;
   deathTimer = 0;
@@ -1999,6 +2038,7 @@ function loop() {
       p2.facing = -1;
     }
 
+    updateNetworkSmoothing(dt);
     animateFighter(p1, dt);
     animateFighter(p2, dt);
     updateDebris(dt);
