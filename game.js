@@ -7,12 +7,17 @@ const endScreen = document.getElementById('end-screen');
 const endMessage = document.getElementById('end-message');
 const startBtn = document.getElementById('start-btn');
 const restartBtn = document.getElementById('restart-btn');
+const createBattleBtn = document.getElementById('create-battle-btn');
+const refreshBattlesBtn = document.getElementById('refresh-battles-btn');
+const battleListEl = document.getElementById('battle-list');
+const networkStatusEl = document.getElementById('network-status');
 const p1HpEl = document.getElementById('p1-hp');
 const p2HpEl = document.getElementById('p2-hp');
 const p1SpEl = document.getElementById('p1-sp');
 const p2SpEl = document.getElementById('p2-sp');
 const roundLabel = document.getElementById('round-label');
 const comboLabel = document.getElementById('combo-label');
+const p2TagEl = document.querySelector('.fighter-hud.right .tag');
 
 const ARENA = { halfW: 14, halfD: 7, groundY: 0 };
 const GRAVITY = 28;
@@ -20,6 +25,8 @@ const MOVE_SPEED = 7.2;
 const JUMP_V = 11.5;
 const MAX_HP = 100;
 const MAX_SP = 100;
+const KO_SLOW_MO_DURATION = 2.8;
+const KO_SLOW_MO_SCALE = 0.08;
 
 let scene, camera, renderer, clock;
 let keys = {};
@@ -33,6 +40,20 @@ let deathTimer = 0;
 let deathWinner = null;
 let bulletTime = 0;
 
+const INPUT_KEYS = ['a', 'd', 'w', 's', 'arrowleft', 'arrowright', 'arrowup', ' ', 'j', 'k', 'l', 'u', 'i'];
+const net = {
+  socket: null,
+  connected: false,
+  role: 'local', // local | host | guest
+  roomId: null,
+  roomName: '',
+  remoteKeys: {},
+  lastInputJson: '',
+  lastInputAt: 0,
+  lastSnapshotAt: 0,
+  battles: [],
+};
+
 const particles = [];
 const debris = [];
 const breakables = [];
@@ -41,6 +62,310 @@ const hitSparks = [];
 
 const tmpV = new THREE.Vector3();
 const tmpV2 = new THREE.Vector3();
+
+function isNetworkHost() {
+  return net.role === 'host';
+}
+
+function isNetworkGuest() {
+  return net.role === 'guest';
+}
+
+function sendNet(type, payload = {}) {
+  if (!net.socket || net.socket.readyState !== WebSocket.OPEN) return;
+  net.socket.send(JSON.stringify({ type, ...payload }));
+}
+
+function setNetworkStatus(text) {
+  if (networkStatusEl) networkStatusEl.textContent = text;
+}
+
+function updateNetworkLabels() {
+  if (!p2TagEl) return;
+  p2TagEl.textContent = net.role === 'local' ? 'AI' : 'P2';
+  p2TagEl.classList.toggle('ai', net.role === 'local');
+}
+
+function collectInputState(source) {
+  const input = {};
+  for (const key of INPUT_KEYS) input[key] = !!source[key];
+  return input;
+}
+
+function renderBattleList() {
+  if (!battleListEl) return;
+  battleListEl.textContent = '';
+  const battles = net.battles || [];
+
+  if (!battles.length) {
+    const empty = document.createElement('div');
+    empty.className = 'empty-battles';
+    empty.textContent = 'No battles yet';
+    battleListEl.appendChild(empty);
+    return;
+  }
+
+  for (const battle of battles) {
+    const row = document.createElement('div');
+    row.className = 'battle-row';
+
+    const name = document.createElement('div');
+    name.className = 'battle-name';
+    name.textContent = battle.name || battle.id;
+
+    const status = document.createElement('div');
+    status.className = 'battle-status';
+    status.textContent = battle.status === 'waiting' ? 'WAITING' : 'FIGHTING';
+
+    const join = document.createElement('button');
+    join.className = 'small-btn';
+    join.type = 'button';
+    join.textContent = 'JOIN';
+    join.disabled = battle.status !== 'waiting' || battle.id === net.roomId;
+    join.onclick = () => joinBattle(battle.id);
+
+    row.append(name, status, join);
+    battleListEl.appendChild(row);
+  }
+}
+
+function connectLobby() {
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+  net.socket = ws;
+  setNetworkStatus('Connecting to lobby...');
+
+  ws.addEventListener('open', () => {
+    net.connected = true;
+    setNetworkStatus('Lobby connected');
+    sendNet('list');
+  });
+
+  ws.addEventListener('message', (event) => {
+    let msg;
+    try {
+      msg = JSON.parse(event.data);
+    } catch {
+      return;
+    }
+    handleNetworkMessage(msg);
+  });
+
+  ws.addEventListener('close', () => {
+    net.connected = false;
+    net.role = 'local';
+    net.roomId = null;
+    net.remoteKeys = {};
+    updateNetworkLabels();
+    setNetworkStatus('Lobby offline. Run npm run dev.');
+  });
+
+  ws.addEventListener('error', () => {
+    setNetworkStatus('Lobby connection failed');
+  });
+}
+
+function handleNetworkMessage(msg) {
+  if (msg.type === 'hello' || msg.type === 'lobby') {
+    net.battles = msg.battles || [];
+    renderBattleList();
+    return;
+  }
+
+  if (msg.type === 'created') {
+    net.role = 'host';
+    net.roomId = msg.room?.id || null;
+    net.roomName = msg.room?.name || '';
+    net.remoteKeys = {};
+    updateNetworkLabels();
+    setNetworkStatus(`${net.roomName} created. Waiting for player...`);
+    return;
+  }
+
+  if (msg.type === 'joined') {
+    net.role = 'guest';
+    net.roomId = msg.room?.id || null;
+    net.roomName = msg.room?.name || '';
+    updateNetworkLabels();
+    prepareNetworkFight();
+    setNetworkStatus(`Joined ${net.roomName}. You are VEX.`);
+    return;
+  }
+
+  if (msg.type === 'guestJoined') {
+    if (isNetworkHost()) {
+      setNetworkStatus('Player joined. Fight!');
+      prepareNetworkFight();
+    }
+    return;
+  }
+
+  if (msg.type === 'guestLeft') {
+    net.remoteKeys = {};
+    setNetworkStatus(`${net.roomName || 'Battle'} is waiting for player...`);
+    return;
+  }
+
+  if (msg.type === 'remoteInput' && isNetworkHost()) {
+    net.remoteKeys = msg.keys || {};
+    return;
+  }
+
+  if (msg.type === 'snapshot' && isNetworkGuest()) {
+    applyNetworkSnapshot(msg.snapshot);
+    return;
+  }
+
+  if (msg.type === 'rematch') {
+    rematch(true);
+    return;
+  }
+
+  if (msg.type === 'roomClosed') {
+    net.role = 'local';
+    net.roomId = null;
+    net.remoteKeys = {};
+    updateNetworkLabels();
+    setNetworkStatus(msg.reason || 'Battle closed');
+    if (gameState !== 'title') showTitleScreen();
+    return;
+  }
+
+  if (msg.type === 'errorMessage') {
+    setNetworkStatus(msg.message || 'Network error');
+  }
+}
+
+function createBattle() {
+  if (!net.connected) {
+    setNetworkStatus('Lobby is not connected');
+    return;
+  }
+  const name = `ARENA-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+  sendNet('create', { name });
+}
+
+function joinBattle(id) {
+  if (!net.connected) {
+    setNetworkStatus('Lobby is not connected');
+    return;
+  }
+  sendNet('join', { id });
+}
+
+function sendLocalInput(now) {
+  if (!isNetworkGuest()) return;
+  const input = collectInputState(keys);
+  const json = JSON.stringify(input);
+  if (json === net.lastInputJson && now - net.lastInputAt < 0.08) return;
+  net.lastInputJson = json;
+  net.lastInputAt = now;
+  sendNet('input', { keys: input });
+}
+
+function snapshotFighter(f) {
+  return {
+    x: f.x,
+    y: f.y,
+    z: f.z,
+    vx: f.vx,
+    vy: f.vy,
+    vz: f.vz,
+    facing: f.facing,
+    hp: f.hp,
+    sp: f.sp,
+    state: f.state,
+    stateT: f.stateT,
+    animT: f.animT,
+    hitstun: f.hitstun,
+    combo: f.combo,
+    comboTimer: f.comboTimer,
+    onGround: f.onGround,
+    dead: f.dead,
+    blocked: f.blocked,
+    attackHit: f.attackHit,
+    smashed: !!f._smashed,
+  };
+}
+
+function sendNetworkSnapshot(now) {
+  if (!isNetworkHost() || !net.roomId || now - net.lastSnapshotAt < 1 / 30) return;
+  net.lastSnapshotAt = now;
+  sendNet('snapshot', {
+    snapshot: {
+      gameState,
+      round,
+      timeScale,
+      deathWinner: deathWinner ? deathWinner.side : null,
+      winnerName: deathWinner ? deathWinner.name : null,
+      comboText: comboLabel.textContent,
+      comboTextTimer,
+      p1: snapshotFighter(p1),
+      p2: snapshotFighter(p2),
+    },
+  });
+}
+
+function applyFighterSnapshot(f, data) {
+  if (!data) return;
+  const wasDead = f.dead || f.ragdoll;
+
+  f.x = data.x; f.y = data.y; f.z = data.z;
+  f.vx = data.vx; f.vy = data.vy; f.vz = data.vz;
+  f.facing = data.facing;
+  f.hp = data.hp; f.sp = data.sp;
+  f.state = data.state;
+  f.stateT = data.stateT;
+  f.animT = data.animT;
+  f.hitstun = data.hitstun;
+  f.combo = data.combo;
+  f.comboTimer = data.comboTimer;
+  f.onGround = data.onGround;
+  f.blocked = data.blocked;
+  f.attackHit = data.attackHit;
+  f._smashed = data.smashed;
+
+  if (data.dead) {
+    if (!wasDead) startRagdoll(f, new THREE.Vector3(f.facing, 0.35, 0));
+    f.dead = true;
+    return;
+  }
+
+  if (f.ragdoll) clearRagdoll(f);
+  f.dead = false;
+  f.root.visible = true;
+}
+
+function applyNetworkSnapshot(snapshot) {
+  if (!snapshot) return;
+  const prevState = gameState;
+  round = snapshot.round || round;
+  timeScale = snapshot.timeScale || 1;
+  deathWinner = snapshot.deathWinner === 'p1' ? p1 : snapshot.deathWinner === 'p2' ? p2 : null;
+  comboLabel.textContent = snapshot.comboText || '';
+  comboTextTimer = snapshot.comboTextTimer || 0;
+  applyFighterSnapshot(p1, snapshot.p1);
+  applyFighterSnapshot(p2, snapshot.p2);
+  gameState = snapshot.gameState || gameState;
+
+  if (gameState === 'end') {
+    endMessage.textContent = `${snapshot.winnerName || 'FIGHTER'} WINS!`;
+    endScreen.classList.remove('hidden');
+    titleScreen.classList.add('hidden');
+    overlay.classList.remove('hidden');
+  } else if (prevState !== gameState || !overlay.classList.contains('hidden')) {
+    overlay.classList.add('hidden');
+    endScreen.classList.add('hidden');
+    titleScreen.classList.add('hidden');
+  }
+}
+
+function showTitleScreen() {
+  gameState = 'title';
+  overlay.classList.remove('hidden');
+  titleScreen.classList.remove('hidden');
+  endScreen.classList.add('hidden');
+}
 
 function makeWoodTexture() {
   const c = document.createElement('canvas');
@@ -1181,8 +1506,8 @@ function triggerDeath(loser, winner, impactDir) {
   winner.vz = 0;
   deathWinner = winner;
   deathTimer = 5.0;
-  bulletTime = 2.2;
-  timeScale = 0.18;
+  bulletTime = KO_SLOW_MO_DURATION;
+  timeScale = KO_SLOW_MO_SCALE;
   gameState = 'death';
   comboLabel.textContent = 'K.O.!';
   comboTextTimer = 5;
@@ -1260,11 +1585,10 @@ function updateFighterPhysics(f, dt) {
       f._smashed = false;
     }
   } else if (f.state === 'block') {
-    if (!keys['l'] && f === p1) {
+    if (isHumanControlled(f) && !isBlockHeld(f)) {
       f.state = 'idle';
       f.blocked = false;
-    }
-    if (f === p2 && f.stateT > 0.5) {
+    } else if (!isHumanControlled(f) && f === p2 && f.stateT > 0.5) {
       f.state = 'idle';
       f.blocked = false;
     }
@@ -1323,41 +1647,58 @@ function updateAI(dt) {
 }
 
 // ─── Input ───────────────────────────────────────────────────
-function handlePlayerInput() {
-  if (gameState !== 'fight' || p1.dead) return;
+function isHumanControlled(f) {
+  return f === p1 || (isNetworkHost() && f === p2);
+}
 
-  if (p1.hitstun > 0 || ['punch', 'kick', 'special', 'smash', 'hit'].includes(p1.state)) {
+function isBlockHeld(f) {
+  if (f === p2 && isNetworkHost()) return !!net.remoteKeys['l'];
+  if (f === p1) return !!keys['l'];
+  return false;
+}
+
+function applyInputToFighter(f, input) {
+  if (gameState !== 'fight' || f.dead) return;
+
+  if (f.hitstun > 0 || ['punch', 'kick', 'special', 'smash', 'hit'].includes(f.state)) {
     // still allow facing
   } else {
     let mx = 0;
     let mz = 0;
-    if (keys['a'] || keys['arrowleft']) mx -= 1;
-    if (keys['d'] || keys['arrowright']) mx += 1;
+    if (input['a'] || input['arrowleft']) mx -= 1;
+    if (input['d'] || input['arrowright']) mx += 1;
     // W/S = depth (forward/back on arena), Space = jump
-    if (keys['w']) mz -= 1;
-    if (keys['s']) mz += 1;
+    if (input['w']) mz -= 1;
+    if (input['s']) mz += 1;
 
     if (mx !== 0 || mz !== 0) {
       const len = Math.hypot(mx, mz) || 1;
-      p1.vx = (mx / len) * MOVE_SPEED;
-      p1.vz = (mz / len) * MOVE_SPEED;
-      if (p1.onGround && p1.state !== 'block') p1.state = 'walk';
+      f.vx = (mx / len) * MOVE_SPEED;
+      f.vz = (mz / len) * MOVE_SPEED;
+      if (f.onGround && f.state !== 'block') f.state = 'walk';
     } else {
-      if (p1.state === 'walk') p1.state = 'idle';
+      if (f.state === 'walk') f.state = 'idle';
     }
 
-    if ((keys[' '] || keys['arrowup']) && p1.onGround) {
-      p1.vy = JUMP_V;
-      p1.onGround = false;
-      p1.state = 'jump';
+    if ((input[' '] || input['arrowup']) && f.onGround) {
+      f.vy = JUMP_V;
+      f.onGround = false;
+      f.state = 'jump';
     }
 
-    if (keys['l']) startAttack(p1, 'block');
-    if (keys['j']) startAttack(p1, 'punch');
-    if (keys['k']) startAttack(p1, 'kick');
-    if (keys['u']) startAttack(p1, 'special');
-    if (keys['i']) startAttack(p1, 'smash');
+    if (input['l']) startAttack(f, 'block');
+    if (input['j']) startAttack(f, 'punch');
+    if (input['k']) startAttack(f, 'kick');
+    if (input['u']) startAttack(f, 'special');
+    if (input['i']) startAttack(f, 'smash');
   }
+}
+
+function handlePlayerInput() {
+  if (gameState !== 'fight') return;
+
+  applyInputToFighter(p1, keys);
+  if (isNetworkHost()) applyInputToFighter(p2, net.remoteKeys);
 
   // always face each other while alive
   faceEachOther();
@@ -1450,8 +1791,9 @@ function updateDeathSequence(rawDt) {
   if (bulletTime > 0) {
     bulletTime -= rawDt;
     // ease from slow-mo back toward normal
-    const t = 1 - Math.max(0, bulletTime) / 2.2;
-    timeScale = THREE.MathUtils.lerp(0.18, 0.85, Math.min(1, t));
+    const t = 1 - Math.max(0, bulletTime) / KO_SLOW_MO_DURATION;
+    const eased = Math.min(1, t) * Math.min(1, t);
+    timeScale = THREE.MathUtils.lerp(KO_SLOW_MO_SCALE, 1, eased);
     if (bulletTime <= 0) timeScale = 1;
   }
 
@@ -1482,7 +1824,7 @@ function resetFighters() {
   timeScale = 1;
 }
 
-function startFight() {
+function prepareNetworkFight() {
   resetFighters();
   gameState = 'fight';
   overlay.classList.add('hidden');
@@ -1491,10 +1833,29 @@ function startFight() {
   comboLabel.textContent = '';
 }
 
-function rematch() {
+function startFight() {
+  if (net.role !== 'local' && net.roomId) sendNet('leave');
+  net.role = 'local';
+  net.roomId = null;
+  net.remoteKeys = {};
+  updateNetworkLabels();
+  resetFighters();
+  gameState = 'fight';
+  overlay.classList.add('hidden');
+  endScreen.classList.add('hidden');
+  titleScreen.classList.add('hidden');
+  comboLabel.textContent = '';
+}
+
+function rematch(fromNetwork = false) {
+  if (!fromNetwork && net.role !== 'local') {
+    sendNet('rematch');
+    return;
+  }
   round = round >= 3 ? 1 : round + 1;
   // rebuild some breakables if too many broken — optional light restore
-  startFight();
+  if (net.role === 'local') startFight();
+  else prepareNetworkFight();
 }
 
 // ─── Init ────────────────────────────────────────────────────
@@ -1571,7 +1932,7 @@ function init() {
     keys[k] = true;
     if (e.code === 'Space') keys[' '] = true;
     if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k) || e.code === 'Space') e.preventDefault();
-    if (e.key === 'Enter' && gameState === 'title') startFight();
+    if (e.key === 'Enter' && gameState === 'title' && net.role === 'local') startFight();
     if (e.key === 'Enter' && gameState === 'end') rematch();
   });
   window.addEventListener('keyup', (e) => {
@@ -1582,6 +1943,11 @@ function init() {
 
   startBtn.onclick = startFight;
   restartBtn.onclick = rematch;
+  createBattleBtn.onclick = createBattle;
+  refreshBattlesBtn.onclick = () => sendNet('list');
+  updateNetworkLabels();
+  renderBattleList();
+  connectLobby();
 
   // title idle anim
   gameState = 'title';
@@ -1602,25 +1968,32 @@ function loop() {
   requestAnimationFrame(loop);
   const rawDt = Math.min(clock.getDelta(), 0.05);
   const dt = rawDt * timeScale;
+  const netNow = performance.now() / 1000;
   time += dt;
 
-  if (gameState === 'death') {
+  sendLocalInput(netNow);
+
+  if (gameState === 'death' && !isNetworkGuest()) {
     updateDeathSequence(rawDt);
   }
 
   if (gameState === 'fight' || gameState === 'death' || gameState === 'end' || gameState === 'title') {
     if (gameState === 'fight') {
-      handlePlayerInput();
-      updateAI(dt);
-      updateFighterPhysics(p1, dt);
-      updateFighterPhysics(p2, dt);
+      if (!isNetworkGuest()) {
+        handlePlayerInput();
+        if (!isNetworkHost()) updateAI(dt);
+        updateFighterPhysics(p1, dt);
+        updateFighterPhysics(p2, dt);
+      }
     } else if (gameState === 'death') {
       // winner freezes in win pose; loser ragdolls in slow-mo
       if (deathWinner && deathWinner.state !== 'win' && !['punch', 'kick', 'special', 'smash'].includes(deathWinner.state)) {
         deathWinner.state = 'win';
       }
-      updateFighterPhysics(p1, dt);
-      updateFighterPhysics(p2, dt);
+      if (!isNetworkGuest()) {
+        updateFighterPhysics(p1, dt);
+        updateFighterPhysics(p2, dt);
+      }
     } else if (gameState === 'title') {
       p1.facing = 1;
       p2.facing = -1;
@@ -1637,6 +2010,7 @@ function loop() {
     mat.neonBlue.emissiveIntensity = 1.0 + Math.cos(time * 2.5) * 0.3;
   }
 
+  sendNetworkSnapshot(netNow);
   renderer.render(scene, camera);
 }
 

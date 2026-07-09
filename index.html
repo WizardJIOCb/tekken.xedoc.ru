@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ARENA BREAKER 3D • GROK 4.5</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -58,7 +59,17 @@
       <div id="title-screen">
         <h1>ARENA BREAKER</h1>
         <p class="sub">DESTROY THE STAGE • BREAK YOUR RIVAL</p>
-        <button id="start-btn">FIGHT</button>
+        <div class="menu-actions">
+          <button id="start-btn">LOCAL FIGHT</button>
+          <button id="create-battle-btn" type="button">CREATE BATTLE</button>
+        </div>
+        <div id="network-panel">
+          <div class="network-row">
+            <span id="network-status">Connecting to lobby...</span>
+            <button id="refresh-battles-btn" class="small-btn" type="button">REFRESH</button>
+          </div>
+          <div id="battle-list"></div>
+        </div>
         <p class="hint">A/D left-right · W/S depth · Space jump · J punch · K kick · L block · U special · I smash</p>
       </div>
       <div id="end-screen" class="hidden">

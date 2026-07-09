@@ -226,6 +226,144 @@ button:hover {
   filter: brightness(1.08);
 }
 
+.menu-actions {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+#network-panel {
+  width: min(560px, calc(100vw - 32px));
+  margin: 18px auto 0;
+  padding: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.36);
+  box-shadow: 0 0 22px rgba(0, 0, 0, 0.28);
+}
+
+.network-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+}
+
+#network-status {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  color: #b8c4ff;
+  text-align: left;
+}
+
+#battle-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  max-height: 184px;
+  overflow-y: auto;
+}
+
+.battle-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.battle-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  text-align: left;
+}
+
+.battle-status {
+  min-width: 78px;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  color: #ffee88;
+}
+
+.empty-battles {
+  padding: 10px;
+  color: #9aa3c7;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.small-btn {
+  min-width: 88px;
+  padding: 9px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  letter-spacing: 1px;
+}
+
+.battle-row .small-btn {
+  min-width: 82px;
+}
+
+.small-btn:disabled {
+  cursor: default;
+  opacity: 0.45;
+  transform: none;
+  filter: grayscale(0.35);
+}
+
+@media (max-width: 640px) {
+  #hud {
+    gap: 10px;
+    padding: 0 12px;
+  }
+
+  .name {
+    font-size: 14px;
+    letter-spacing: 1px;
+  }
+
+  #round-label {
+    font-size: 18px;
+    letter-spacing: 2px;
+  }
+
+  button {
+    width: min(260px, 100%);
+    padding: 13px 18px;
+    font-size: 16px;
+    letter-spacing: 2px;
+  }
+
+  .network-row,
+  .battle-row {
+    grid-template-columns: 1fr;
+  }
+
+  .network-row {
+    align-items: stretch;
+  }
+
+  .battle-status {
+    text-align: left;
+  }
+
+  .small-btn {
+    width: 100%;
+  }
+}
+
 .hidden {
   display: none !important;
 }
