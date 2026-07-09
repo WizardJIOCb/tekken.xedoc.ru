@@ -1,0 +1,231 @@
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html, body, #app {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #05060a;
+  color: #fff;
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+
+#c {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#hud {
+  position: absolute;
+  top: 18px;
+  left: 0;
+  right: 0;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 20px;
+  padding: 0 28px;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.fighter-hud .name-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.fighter-hud.right .name-row {
+  justify-content: flex-end;
+}
+
+.tag {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: #ff3b4a;
+  color: #fff;
+}
+
+.tag.ai {
+  background: #3b7bff;
+}
+
+.name {
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 3px;
+  text-shadow: 0 0 12px rgba(255, 255, 255, 0.35);
+}
+
+.bar-wrap {
+  height: 22px;
+  background: rgba(0, 0, 0, 0.55);
+  border: 2px solid rgba(255, 255, 255, 0.75);
+  border-radius: 4px;
+  overflow: hidden;
+  box-shadow: 0 0 18px rgba(0, 0, 0, 0.45);
+}
+
+.bar-wrap.thin {
+  height: 8px;
+  margin-top: 6px;
+  border-width: 1px;
+}
+
+.bar {
+  height: 100%;
+  width: 100%;
+  transform-origin: left center;
+  transition: width 0.12s linear;
+}
+
+.fighter-hud.right .bar {
+  margin-left: auto;
+  transform-origin: right center;
+}
+
+.bar.health {
+  background: linear-gradient(90deg, #ff2040, #ffcc33);
+  box-shadow: 0 0 14px rgba(255, 40, 70, 0.7);
+}
+
+.fighter-hud.right .bar.health {
+  background: linear-gradient(270deg, #2f7bff, #66f0ff);
+  box-shadow: 0 0 14px rgba(60, 140, 255, 0.7);
+}
+
+.bar.super {
+  background: linear-gradient(90deg, #7b2cff, #00f0ff);
+  width: 0%;
+}
+
+.center-hud {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  min-width: 180px;
+  padding-top: 4px;
+}
+
+#round-label {
+  font-size: 28px;
+  font-weight: 900;
+  letter-spacing: 4px;
+  text-shadow: 0 0 20px #ffcc00, 0 0 40px rgba(255, 200, 0, 0.4);
+}
+
+#combo-label {
+  margin-top: 6px;
+  min-height: 24px;
+  font-size: 18px;
+  font-weight: 800;
+  color: #ffee88;
+  text-shadow: 0 0 12px #ffaa00;
+}
+
+#controls-hint {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 10;
+  opacity: 0.75;
+}
+
+#controls-hint span {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+#overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at center, rgba(20, 10, 40, 0.55), rgba(0, 0, 0, 0.88));
+  z-index: 20;
+  backdrop-filter: blur(4px);
+}
+
+#overlay.hidden {
+  display: none;
+}
+
+#title-screen, #end-screen {
+  text-align: center;
+}
+
+#title-screen h1 {
+  font-size: clamp(42px, 8vw, 84px);
+  font-weight: 900;
+  letter-spacing: 6px;
+  background: linear-gradient(180deg, #fff 0%, #ffcc44 45%, #ff3355 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 24px rgba(255, 80, 100, 0.55));
+  margin-bottom: 10px;
+}
+
+.sub {
+  font-size: 16px;
+  letter-spacing: 4px;
+  color: #a8b4ff;
+  margin-bottom: 36px;
+}
+
+.hint {
+  margin-top: 22px;
+  color: #9aa3c7;
+  font-size: 13px;
+}
+
+#end-message {
+  font-size: clamp(40px, 7vw, 72px);
+  font-weight: 900;
+  letter-spacing: 4px;
+  margin-bottom: 28px;
+  text-shadow: 0 0 30px #ffcc00;
+}
+
+button {
+  border: none;
+  cursor: pointer;
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: 3px;
+  padding: 16px 56px;
+  border-radius: 10px;
+  color: #12080c;
+  background: linear-gradient(180deg, #ffe27a, #ff8a2b);
+  box-shadow: 0 0 30px rgba(255, 160, 40, 0.55);
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+
+button:hover {
+  transform: scale(1.05);
+  filter: brightness(1.08);
+}
+
+.hidden {
+  display: none !important;
+}

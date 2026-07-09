@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ARENA BREAKER 3D • GROK 4.5</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="c"></canvas>
+
+    <div id="hud">
+      <div class="fighter-hud left">
+        <div class="name-row">
+          <span class="tag">P1</span>
+          <span class="name">RAZE</span>
+        </div>
+        <div class="bar-wrap">
+          <div class="bar health" id="p1-hp"></div>
+        </div>
+        <div class="bar-wrap thin">
+          <div class="bar super" id="p1-sp"></div>
+        </div>
+      </div>
+
+      <div class="center-hud">
+        <div id="round-label">ROUND 1</div>
+        <div id="combo-label"></div>
+      </div>
+
+      <div class="fighter-hud right">
+        <div class="name-row">
+          <span class="name">VEX</span>
+          <span class="tag ai">AI</span>
+        </div>
+        <div class="bar-wrap">
+          <div class="bar health" id="p2-hp"></div>
+        </div>
+        <div class="bar-wrap thin">
+          <div class="bar super" id="p2-sp"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="controls-hint">
+      <span>A/D left-right</span>
+      <span>W/S depth</span>
+      <span>Space jump</span>
+      <span>J punch</span>
+      <span>K kick</span>
+      <span>L block</span>
+      <span>U special</span>
+      <span>I smash</span>
+    </div>
+
+    <div id="overlay" class="hidden">
+      <div id="title-screen">
+        <h1>ARENA BREAKER</h1>
+        <p class="sub">DESTROY THE STAGE • BREAK YOUR RIVAL</p>
+        <button id="start-btn">FIGHT</button>
+        <p class="hint">A/D left-right · W/S depth · Space jump · J punch · K kick · L block · U special · I smash</p>
+      </div>
+      <div id="end-screen" class="hidden">
+        <div id="end-message">RAZE WINS</div>
+        <button id="restart-btn">REMATCH</button>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="/game.js"></script>
+</body>
+</html>
